@@ -1,0 +1,14 @@
+# percentile-kit
+
+> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [percentile-kit](https://docs.rs/percentile-kit): v?, 
+
+## Docs
+
+- [percentile-kit site](https://percentile-kit.wyattau.com/)
+- [Source](https://github.com/WyattAu/percentile-kit)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
