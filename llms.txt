@@ -1,10 +1,10 @@
 # percentile-kit
 
-> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+> Latency percentile tracking and budget gates for Rust: P50/P99 from criterion output, committed budgets, CI regression enforcement. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
 
 ## Crates
 
-- [percentile-kit](https://docs.rs/percentile-kit): v?, 
+- [percentile-kit](https://docs.rs/percentile-kit): v1.0.0, Latency percentile tracking and budget gates for Rust: P50/P99 from criterion output, committed budgets, CI regression enforcement
 
 ## Docs
 
