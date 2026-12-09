@@ -13,12 +13,18 @@
 //! metric = "fib_recursive"   # criterion bench directory name
 //! p50 = 100.0                # optional: budget for the median
 //! p99 = 250.0                # optional: budget for the P99 (needs sample.json)
+//! p9999 = 400.0              # optional: budget for the P99.99 (see below)
 //! max_regression_pct = 10.0  # allowed excess over the budget, in percent
 //! ```
 //!
-//! P50 is criterion's `median` point estimate. P99 is computed by
-//! nearest-rank over the per-iteration times in `sample.json`; when the
-//! sample file is absent, only budgets with a `p50` entry are gated.
+//! P50 is criterion's `median` point estimate. P99 and P99.99 are
+//! computed by nearest-rank over the per-iteration times in
+//! `sample.json`; when the sample file is absent, only budgets with a
+//! `p50` entry are gated. Honesty note: nearest-rank P99.99 needs
+//! **≥10,000 per-iteration samples** to resolve above the maximum —
+//! below that it degenerates to `max` (criterion's default sample
+//! count is 100), so only commit a `p9999` budget when the bench
+//! collects enough samples for the tier to mean something.
 
 use std::fs;
 use std::path::Path;
@@ -150,7 +156,11 @@ pub struct Budget {
     /// Optional budget for P99 (requires `sample.json` next to
     /// `estimates.json`).
     pub p99: Option<f64>,
-    /// Allowed excess over either budget, in percent
+    /// Optional budget for P99.99 (requires `sample.json`). Only
+    /// meaningful when the bench collects ≥10,000 per-iteration samples;
+    /// otherwise the observed value equals the window max.
+    pub p9999: Option<f64>,
+    /// Allowed excess over any budget, in percent
     /// (`0.0` = observed must not exceed the budget at all).
     pub max_regression_pct: f64,
 }
@@ -185,6 +195,12 @@ pub struct BudgetRow {
     pub p99_observed: Option<f64>,
     /// Committed P99 budget, when present.
     pub p99_budget: Option<f64>,
+    /// Observed P99.99 (nearest-rank over sampled data), when
+    /// `sample.json` was available. Equals the window max unless the
+    /// bench collected ≥10,000 samples.
+    pub p9999_observed: Option<f64>,
+    /// Committed P99.99 budget, when present.
+    pub p9999_budget: Option<f64>,
     /// Worst (maximum) regression vs budget across *gated* cells, in
     /// percent — negative values are headroom. `0.0` when nothing was
     /// gated.
@@ -200,10 +216,11 @@ impl BudgetRow {
     /// percent, and the PASS/FAIL status.
     pub fn to_markdown_row(&self) -> String {
         format!(
-            "| {} | {} | {} | {:+.1}% | {} |",
+            "| {} | {} | {} | {} | {:+.1}% | {} |",
             self.metric,
             cell(self.p50_observed, self.p50_budget),
             cell(self.p99_observed, self.p99_budget),
+            cell(self.p9999_observed, self.p9999_budget),
             self.regression_pct,
             if self.pass { "PASS" } else { "FAIL" }
         )
@@ -234,8 +251,8 @@ impl BudgetReport {
     /// per budget).
     pub fn to_markdown(&self) -> String {
         let mut out = String::from(
-            "| Metric | P50 | P99 | Regression | Status |\n\
-             |---|---|---|---|---|",
+            "| Metric | P50 | P99 | P99.99 | Regression | Status |\n\
+             |---|---|---|---|---|---|",
         );
         for row in &self.rows {
             out.push('\n');
@@ -255,6 +272,7 @@ impl BudgetReport {
         let gated = [
             (row.p50_observed, row.p50_budget),
             (row.p99_observed, row.p99_budget),
+            (row.p9999_observed, row.p9999_budget),
         ];
         let worst = gated
             .into_iter()
@@ -289,10 +307,10 @@ fn excess_pct(observed: f64, budget: f64) -> f64 {
 /// `budgets_path` points at the committed `percentile-budgets.toml`;
 /// `criterion_dir` at criterion's output root (typically
 /// `target/criterion`). Each budget's metric names a bench directory
-/// beneath it. Parsed P50 is the median point estimate; P99 is computed
-/// from `sample.json` when present, otherwise P99 budgets are not gated
-/// for that bench. A budgeted bench with no `estimates.json` is a hard
-/// [`ReportError::MissingEstimates`].
+/// beneath it. Parsed P50 is the median point estimate; P99 and P99.99
+/// are computed from `sample.json` when present, otherwise those budget
+/// tiers are not gated for that bench. A budgeted bench with no
+/// `estimates.json` is a hard [`ReportError::MissingEstimates`].
 pub fn check_budgets(
     budgets_path: &Path,
     criterion_dir: &Path,
@@ -303,21 +321,37 @@ pub fn check_budgets(
         let new_dir = criterion_dir.join(&budget.metric).join("new");
         let estimates = parse_criterion_estimates(&new_dir.join("estimates.json"))?;
         let p50_observed = Some(estimates.p50());
-        let p99_observed = parse_criterion_sample(&new_dir.join("sample.json"))
-            .ok()
-            .and_then(|mut per_iter| {
-                per_iter.sort_by(f64::total_cmp);
-                nearest_rank(&per_iter, 0.99)
-            });
-        rows.push(evaluate(budget, p50_observed, p99_observed));
+        let sample_quantile = |q: f64| {
+            parse_criterion_sample(&new_dir.join("sample.json"))
+                .ok()
+                .and_then(|mut per_iter| {
+                    per_iter.sort_by(f64::total_cmp);
+                    nearest_rank(&per_iter, q)
+                })
+        };
+        rows.push(evaluate(
+            budget,
+            p50_observed,
+            sample_quantile(0.99),
+            sample_quantile(0.9999),
+        ));
     }
     let pass = rows.iter().all(|row| row.pass);
     Ok(BudgetReport { pass, rows })
 }
 
-fn evaluate(budget: &Budget, p50_observed: Option<f64>, p99_observed: Option<f64>) -> BudgetRow {
+fn evaluate(
+    budget: &Budget,
+    p50_observed: Option<f64>,
+    p99_observed: Option<f64>,
+    p9999_observed: Option<f64>,
+) -> BudgetRow {
     let allowed = budget.max_regression_pct;
-    let gated = [(p50_observed, budget.p50), (p99_observed, budget.p99)];
+    let gated = [
+        (p50_observed, budget.p50),
+        (p99_observed, budget.p99),
+        (p9999_observed, budget.p9999),
+    ];
     let mut worst = f64::NEG_INFINITY;
     let mut pass = true;
     for (observed, limit) in gated.into_iter().filter_map(|(o, l)| o.zip(l)) {
@@ -335,6 +369,8 @@ fn evaluate(budget: &Budget, p50_observed: Option<f64>, p99_observed: Option<f64
         p50_budget: budget.p50,
         p99_observed,
         p99_budget: budget.p99,
+        p9999_observed,
+        p9999_budget: budget.p9999,
         regression_pct,
         pass,
     }
@@ -370,6 +406,9 @@ mod tests {
         sorted.sort_by(f64::total_cmp);
         assert_eq!(nearest_rank(&sorted, 0.99), Some(105.0));
         assert_eq!(nearest_rank(&sorted, 0.5), Some(100.0));
+        // The golden fixture holds ~100 samples, so P99.99 degenerates to
+        // the max — exactly the documented small-window behaviour.
+        assert_eq!(nearest_rank(&sorted, 0.9999), Some(105.0));
     }
 
     #[test]
@@ -410,9 +449,10 @@ mod tests {
             metric: "m".into(),
             p99: Some(110.0),
             p50: Some(100.0),
+            p9999: None,
             max_regression_pct: 5.0,
         };
-        let row = evaluate(&within, Some(98.0), Some(105.0));
+        let row = evaluate(&within, Some(98.0), Some(105.0), None);
         assert!(row.pass);
         assert!((row.regression_pct - (-2.0)).abs() < 1e-9); // max(-2%, -4.54%)
 
@@ -420,9 +460,10 @@ mod tests {
             metric: "m".into(),
             p99: Some(100.0),
             p50: Some(100.0),
+            p9999: None,
             max_regression_pct: 5.0,
         };
-        let row = evaluate(&over, Some(98.0), Some(120.0));
+        let row = evaluate(&over, Some(98.0), Some(120.0), None);
         assert!(!row.pass); // P99 +20% > +5%
         assert!((row.regression_pct - 20.0).abs() < 1e-9);
 
@@ -431,11 +472,24 @@ mod tests {
             metric: "m".into(),
             p99: Some(100.0),
             p50: None,
+            p9999: None,
             max_regression_pct: 5.0,
         };
-        let row = evaluate(&no_sample, Some(98.0), None);
+        let row = evaluate(&no_sample, Some(98.0), None, None);
         assert!(row.pass);
         assert_eq!(row.regression_pct, 0.0);
+
+        // P99.99 gates like any other tier when both sides are present.
+        let with_p9999 = Budget {
+            metric: "m".into(),
+            p99: None,
+            p50: None,
+            p9999: Some(100.0),
+            max_regression_pct: 5.0,
+        };
+        let row = evaluate(&with_p9999, None, None, Some(108.0));
+        assert!(!row.pass); // P99.99 +8% > +5%
+        assert!((row.regression_pct - 8.0).abs() < 1e-9);
     }
 
     #[test]
@@ -444,12 +498,13 @@ mod tests {
             metric: "fib_recursive".into(),
             p99: Some(110.0),
             p50: Some(100.0),
+            p9999: Some(130.0),
             max_regression_pct: 5.0,
         };
-        let row = evaluate(&budget, Some(98.0), Some(105.0));
+        let row = evaluate(&budget, Some(98.0), Some(105.0), Some(112.0));
         assert_eq!(
             row.to_markdown_row(),
-            "| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | -2.0% | PASS |"
+            "| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 112.00 / ≤130.00 | -2.0% | PASS |"
         );
         let report = BudgetReport {
             pass: true,
@@ -457,9 +512,9 @@ mod tests {
         };
         assert_eq!(
             report.to_markdown(),
-            "| Metric | P50 | P99 | Regression | Status |\n\
-             |---|---|---|---|---|\n\
-             | fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | -2.0% | PASS |"
+            "| Metric | P50 | P99 | P99.99 | Regression | Status |\n\
+             |---|---|---|---|---|---|\n\
+             | fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 112.00 / ≤130.00 | -2.0% | PASS |"
         );
     }
 
@@ -473,6 +528,8 @@ mod tests {
                 p50_budget: Some(100.0),
                 p99_observed: Some(120.0),
                 p99_budget: Some(100.0),
+                p9999_observed: None,
+                p9999_budget: None,
                 regression_pct: 20.0,
                 pass: false,
             }],

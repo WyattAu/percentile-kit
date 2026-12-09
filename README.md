@@ -2,20 +2,20 @@
 [![Estate integration](https://github.com/WyattAu/estate-integration/actions/workflows/ci.yml/badge.svg)](https://github.com/WyattAu/estate-integration/actions/workflows/ci.yml)
 
 Latency percentile tracking and budget gates for Rust; the WyattAu estate's
-P50/P99/P99.9 workflow: track latencies at runtime from a lock-free sliding
-window, gate criterion benchmark regressions against budgets committed in
-`percentile-budgets.toml`.
+P50/P99/P99.9/P99.99 workflow: track latencies at runtime from a lock-free
+sliding window, gate criterion benchmark regressions against budgets
+committed in `percentile-budgets.toml`.
 
 - **Lock-free hot path**: `record` is one relaxed `fetch_add` on a
   cache-line-padded write index plus one `Release` slot store; never
   blocks, locks, or allocates.
 - **Sliding window, honestly documented**: fixed-capacity ring with
-  oldest-sample overwrite; nearest-rank `P50`/`P99`/`P99.9`/max reads.
-  NaN samples are rejected at append. For cumulative Prometheus histograms
-  use [`metrics-kit`](https://github.com/WyattAu/metrics-kit).
+  oldest-sample overwrite; nearest-rank `P50`/`P99`/`P99.9`/`P99.99`/max
+  reads. NaN samples are rejected at append. For cumulative Prometheus
+  histograms use [`metrics-kit`](https://github.com/WyattAu/metrics-kit).
 - **Zero criterion dependency**: the report half parses criterion's
   `estimates.json` / `sample.json` with serde; P50 from the `median`
-  point estimate, P99 nearest-rank over sampled data.
+  point estimate, P99 and P99.99 nearest-rank over sampled data.
 - **Committed budgets, CI enforcement**: `[[budget]]` entries in TOML with
   per-metric `max_regression_pct`; PASS/FAIL markdown tables for READMEs
   and a hard `ensure_pass()` gate for CI.
@@ -29,7 +29,7 @@ window, gate criterion benchmark regressions against budgets committed in
 
 ```toml
 [dependencies]
-percentile-kit = "0.1"
+percentile-kit = "1"
 ```
 
 ## Example
@@ -48,8 +48,24 @@ assert_eq!(tracker.p99(), Some(30.0));
 
 // README-ready table row:
 let row = tracker.render_markdown("ms");
-assert!(row.contains("| P50 (ms) | P99 (ms) | P99.9 (ms) | Max (ms) | N |"));
+assert!(row.contains("| P50 (ms) | P99 (ms) | P99.9 (ms) | P99.99 (ms) | Max (ms) | N |"));
 ```
+
+### Tail tiers need windows to match
+
+Nearest-rank reads resolve to a **rank**: `ceil(q · n)` of `n` samples.
+When that rank clamps to `n`, the quantile *is* the maximum. So a tier is
+only honest at a minimum window size:
+
+| Tier | Minimum samples in window | Below that |
+|---|---|---|
+| P99.9 | ~1,000 | reads as max |
+| P99.99 | **10,000** | reads as max |
+
+`PercentileTracker`'s default capacity is 4096 — **size `N` ≥ 10_000**
+and let the window fill before budgeting on `p9999()`. The `p9999()`
+read is always well-defined; it just doesn't resolve above `max()` on
+small windows.
 
 ## Budget gates for criterion benches
 
@@ -61,6 +77,7 @@ Commit the budgets next to your benches:
 metric = "fib_recursive"   # criterion bench directory under target/criterion
 p50 = 100.0                # optional: budget for the median (ns, µs; your unit)
 p99 = 250.0                # optional: budget for P99 (needs sample.json)
+p9999 = 400.0              # optional: budget for P99.99 (needs ≥10k samples, see below)
 max_regression_pct = 10.0  # allowed excess, percent
 ```
 
@@ -80,14 +97,20 @@ report.ensure_pass()?; // Err(BudgetExceeded{..}) fails the job
 The canonical budget table (what `to_markdown()` emits and what estate
 READMEs paste):
 
-| Metric | P50 | P99 | Regression | Status |
-|---|---|---|---|---|
-| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | -2.0% | PASS |
-| sort_strings | 98.00 / ≤50.00 | n/a | +96.0% | FAIL |
+| Metric | P50 | P99 | P99.99 | Regression | Status |
+|---|---|---|---|---|---|
+| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 112.00 / ≤130.00 | -2.0% | PASS |
+| sort_strings | 98.00 / ≤50.00 | n/a | n/a | +96.0% | FAIL |
 
 Cells are `observed / ≤budget`; `n/a` means the value was not measurable
 (no `sample.json`) or not budgeted; Regression is the worst excess across
 gated cells.
+
+A note on `p9999` budgets: criterion's default sample count is 100, so a
+P99.99 observed value computed from default criterion output **is the
+max**. Only commit a `p9999` budget when the bench collects ≥10,000
+per-iteration samples (`sample_size` in the bench config); otherwise you
+are budgeting the maximum under a different name.
 
 ## Performance
 

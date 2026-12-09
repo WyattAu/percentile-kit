@@ -14,6 +14,16 @@
 /// Passing an unsorted slice is a logic error: the function does not sort
 /// (and in debug builds asserts sortedness) because both in-crate callers
 /// sort exactly once per snapshot.
+///
+/// # Extreme quantiles need windows to match
+///
+/// A nearest-rank quantile with `q` resolves to a **rank**, and the tail
+/// resolution is bounded by the sample count: `rank = ceil(q * n)` equals
+/// `n` (the maximum) whenever `n < 1 / (1 - q)`. Concretely, P99.9
+/// (`q = 0.999`) reads as the maximum for windows under 1,000 samples,
+/// and P99.99 (`q = 0.9999`) under **10,000** samples. Below that
+/// threshold the read is well-defined but degenerates toward `max` —
+/// size the window (or collect longer) before budgeting on it.
 pub fn nearest_rank(sorted: &[f64], q: f64) -> Option<f64> {
     if !(0.0..=1.0).contains(&q) {
         return None;

@@ -3,6 +3,31 @@
 All notable changes to this project are documented here. Format: [Keep a
 Changelog](https://keepachangelog.com/): versions follow [semver](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- `tracker` feature: `PercentileTracker::p9999()` — nearest-rank P99.99
+  over the sliding window, plus a `P99.99` column in
+  `render_markdown(unit)`. Honest by construction: nearest-rank P99.99
+  needs **≥10,000 samples in the window** to resolve above the maximum;
+  below that threshold it reads as `max` (documented on the method, in
+  `nearest_rank`, and in the README).
+- `report` feature: `p9999` per-metric field on `[[budget]]` TOML
+  entries, `p9999_observed`/`p9999_budget` on `BudgetRow`, a `P99.99`
+  column in the budget table, and P99.99 gating in `check_budgets` /
+  `ensure_pass` (computed nearest-rank over `sample.json` when present).
+  Criterion's default sample size is 100, so a P99.99 budget on default
+  output budgets the max — the module docs and README say so.
+
+### Changed
+
+- `BudgetReport::to_markdown` / `BudgetRow::to_markdown_row` emit a
+  five-column table (`Metric | P50 | P99 | P99.99 | Regression |
+  Status`); downstream parsers of that table must accept the extra
+  column. `BudgetRow` gained public fields (additive; struct-literal
+  construction outside the crate needs the new fields).
+
 ## [1.0.0] - 2026-10-29
 
 ### Declared stable
