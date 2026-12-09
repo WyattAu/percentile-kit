@@ -104,10 +104,10 @@ fn budget_gate_full_pass() {
     // Markdown snapshot of the full table.
     assert_eq!(
         report.to_markdown(),
-        "| Metric | P50 | P99 | P99.99 | Regression | Status |\n\
-         |---|---|---|---|---|---|\n\
-         | fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 105.00 / — | -2.0% | PASS |\n\
-         | sort_strings | 98.00 / ≤50.00 | n/a | n/a | +96.0% | FAIL |"
+        "| Metric | P50 | P99 | P99.9 | P99.99 | Regression | Status |\n\
+         |---|---|---|---|---|---|---|\n\
+         | fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 105.00 / — | 105.00 / — | -2.0% | PASS |\n\
+         | sort_strings | 98.00 / ≤50.00 | n/a | n/a | n/a | +96.0% | FAIL |"
     );
 }
 

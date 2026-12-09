@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. Format: [Keep a
 Changelog](https://keepachangelog.com/): versions follow [semver](https://semver.org).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-09
 
 ### Added
 
@@ -19,11 +19,19 @@ Changelog](https://keepachangelog.com/): versions follow [semver](https://semver
   `ensure_pass` (computed nearest-rank over `sample.json` when present).
   Criterion's default sample size is 100, so a P99.99 budget on default
   output budgets the max — the module docs and README say so.
+- `report` feature: native `p999` per-metric budget field on `[[budget]]`
+  TOML entries (P99.9), with `p999_observed`/`p999_budget` on `BudgetRow`,
+  a `P99.9` column in the budget table, and P99.9 gating in
+  `check_budgets` / `ensure_pass`. Honesty note: nearest-rank P99.9 needs
+  **≥1,000 samples in the window** to resolve above the maximum; below
+  that it reads as `max`. This unblocks downstream consumers (ferro,
+  kestrel) that previously carried local `Budget.p999` serde schema
+  extensions against the published crate.
 
 ### Changed
 
 - `BudgetReport::to_markdown` / `BudgetRow::to_markdown_row` emit a
-  five-column table (`Metric | P50 | P99 | P99.99 | Regression |
+  six-column table (`Metric | P50 | P99 | P99.9 | P99.99 | Regression |
   Status`); downstream parsers of that table must accept the extra
   column. `BudgetRow` gained public fields (additive; struct-literal
   construction outside the crate needs the new fields).

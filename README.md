@@ -77,6 +77,7 @@ Commit the budgets next to your benches:
 metric = "fib_recursive"   # criterion bench directory under target/criterion
 p50 = 100.0                # optional: budget for the median (ns, µs; your unit)
 p99 = 250.0                # optional: budget for P99 (needs sample.json)
+p999 = 300.0               # optional: budget for P99.9 (needs ≥1k samples, see below)
 p9999 = 400.0              # optional: budget for P99.99 (needs ≥10k samples, see below)
 max_regression_pct = 10.0  # allowed excess, percent
 ```
@@ -97,20 +98,21 @@ report.ensure_pass()?; // Err(BudgetExceeded{..}) fails the job
 The canonical budget table (what `to_markdown()` emits and what estate
 READMEs paste):
 
-| Metric | P50 | P99 | P99.99 | Regression | Status |
-|---|---|---|---|---|---|
-| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 112.00 / ≤130.00 | -2.0% | PASS |
-| sort_strings | 98.00 / ≤50.00 | n/a | n/a | +96.0% | FAIL |
+| Metric | P50 | P99 | P99.9 | P99.99 | Regression | Status |
+|---|---|---|---|---|---|---|
+| fib_recursive | 98.00 / ≤100.00 | 105.00 / ≤110.00 | 108.00 / ≤115.00 | 112.00 / ≤130.00 | -2.0% | PASS |
+| sort_strings | 98.00 / ≤50.00 | n/a | n/a | n/a | +96.0% | FAIL |
 
 Cells are `observed / ≤budget`; `n/a` means the value was not measurable
 (no `sample.json`) or not budgeted; Regression is the worst excess across
 gated cells.
 
-A note on `p9999` budgets: criterion's default sample count is 100, so a
-P99.99 observed value computed from default criterion output **is the
-max**. Only commit a `p9999` budget when the bench collects ≥10,000
-per-iteration samples (`sample_size` in the bench config); otherwise you
-are budgeting the maximum under a different name.
+A note on `p999`/`p9999` budgets: criterion's default sample count is
+100, so P99.9 and P99.99 observed values computed from default criterion
+output **are the max**. Only commit a `p999` budget when the bench
+collects ≥1,000 per-iteration samples, and a `p9999` budget when it
+collects ≥10,000 per-iteration samples (`sample_size` in the bench
+config); otherwise you are budgeting the maximum under a different name.
 
 ## Performance
 
