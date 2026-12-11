@@ -12,6 +12,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "alloc-kit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3030b90103dc8fab0873a521e55cda5edfd2a6b570b5e2deae846f0abc1cf0a9"
+
+[[package]]
 name = "anes"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -435,6 +441,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 name = "percentile-kit"
 version = "1.1.0"
 dependencies = [
+ "alloc-kit",
  "criterion",
  "loom",
  "proptest",
