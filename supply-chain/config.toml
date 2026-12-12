@@ -11,6 +11,10 @@ audit-as-crates-io = true
 version = "1.1.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.alloc-kit]]
+version = "0.1.0"
+criteria = "safe-to-run"
+
 [[exemptions.anes]]
 version = "0.1.6"
 criteria = "safe-to-run"
@@ -219,8 +223,16 @@ criteria = "safe-to-run"
 version = "0.1.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.percentile-kit]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.pin-project-lite]]
 version = "0.2.17"
+criteria = "safe-to-deploy"
+
+[[exemptions.pin-project-lite]]
+version = "0.2.19"
 criteria = "safe-to-deploy"
 
 [[exemptions.plotters]]
@@ -323,16 +335,32 @@ criteria = "safe-to-deploy"
 version = "1.0.229"
 criteria = "safe-to-deploy"
 
+[[exemptions.serde]]
+version = "1.0.230"
+criteria = "safe-to-deploy"
+
 [[exemptions.serde_core]]
 version = "1.0.229"
+criteria = "safe-to-deploy"
+
+[[exemptions.serde_core]]
+version = "1.0.230"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_derive]]
 version = "1.0.229"
 criteria = "safe-to-deploy"
 
+[[exemptions.serde_derive]]
+version = "1.0.230"
+criteria = "safe-to-deploy"
+
 [[exemptions.serde_json]]
 version = "1.0.151"
+criteria = "safe-to-deploy"
+
+[[exemptions.serde_json]]
+version = "1.0.157"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_spanned]]
