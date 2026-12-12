@@ -1,7 +1,8 @@
-# AGENTS.md — percentile-kit
+# AGENTS.md: percentile-kit
 
 <!-- gen-agents-md v1 managed: begin (regenerate with scripts/gen-agents-md.py) -->
-Generated 2026-12-09 from engineering-standards/estate.yml.
+
+Generated 2026-12-12 from engineering-standards/estate.yml.
 
 **What this is**: Latency budget gates.
 
@@ -10,7 +11,7 @@ Generated 2026-12-09 from engineering-standards/estate.yml.
 | area | obsv |
 | status | core |
 | crates.io | `percentile-kit` |
-| site | https://percentile-kit.wyattau.com/ |
+| site | <https://percentile-kit.wyattau.com/> |
 | docs tier | k |
 
 **Canon**: validation ladder and invariants live in engineering-standards/

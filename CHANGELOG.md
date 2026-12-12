@@ -7,7 +7,7 @@ Changelog](https://keepachangelog.com/): versions follow [semver](https://semver
 
 ### Added
 
-- `tracker` feature: `PercentileTracker::p9999()` — nearest-rank P99.99
+- `tracker` feature: `PercentileTracker::p9999()`: nearest-rank P99.99
   over the sliding window, plus a `P99.99` column in
   `render_markdown(unit)`. Honest by construction: nearest-rank P99.99
   needs **≥10,000 samples in the window** to resolve above the maximum;
@@ -18,7 +18,7 @@ Changelog](https://keepachangelog.com/): versions follow [semver](https://semver
   column in the budget table, and P99.99 gating in `check_budgets` /
   `ensure_pass` (computed nearest-rank over `sample.json` when present).
   Criterion's default sample size is 100, so a P99.99 budget on default
-  output budgets the max — the module docs and README say so.
+  output budgets the max; the module docs and README say so.
 - `report` feature: native `p999` per-metric budget field on `[[budget]]`
   TOML entries (P99.9), with `p999_observed`/`p999_budget` on `BudgetRow`,
   a `P99.9` column in the budget table, and P99.9 gating in

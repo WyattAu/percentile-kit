@@ -1,4 +1,5 @@
 # percentile-kit
+
 [![Estate integration](https://github.com/WyattAu/estate-integration/actions/workflows/ci.yml/badge.svg)](https://github.com/WyattAu/estate-integration/actions/workflows/ci.yml)
 
 Latency percentile tracking and budget gates for Rust; the WyattAu estate's
@@ -62,7 +63,7 @@ only honest at a minimum window size:
 | P99.9 | ~1,000 | reads as max |
 | P99.99 | **10,000** | reads as max |
 
-`PercentileTracker`'s default capacity is 4096 — **size `N` ≥ 10_000**
+`PercentileTracker`'s default capacity is 4096, so **size `N` ≥ 10_000**
 and let the window fill before budgeting on `p9999()`. The `p9999()`
 read is always well-defined; it just doesn't resolve above `max()` on
 small windows.
