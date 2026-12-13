@@ -16,10 +16,11 @@ permissions:
 
 jobs:
   quality:
-    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@e344f4c65bcdb6df979c557e25e351626b3cf7f9
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@628ce76f2602f95fe2433261cb820874b355c2ab
     with:
       tier: a
       all-features: true
+      wasm-targets: true
 
   bench-smoke:
     runs-on: ubuntu-latest
