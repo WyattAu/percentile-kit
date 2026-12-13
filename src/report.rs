@@ -408,6 +408,9 @@ mod tests {
             .join(name)
     }
 
+    // Fixture-file reads need a preopened dir, which the wasmtime runner has
+    // none of (io-lanes 2026-12-13): native-only.
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn golden_estimates_parse() {
         let e = parse_criterion_estimates(&fixture("estimates.json")).expect("parse");
@@ -418,6 +421,7 @@ mod tests {
         assert_eq!(e.std_dev(), 5.5);
     }
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn golden_sample_p99_nearest_rank() {
         let per_iter = parse_criterion_sample(&fixture("sample.json")).expect("parse");
@@ -444,6 +448,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn invalid_json_is_reported() {
         let dir = tempfile::tempdir().expect("tempdir");

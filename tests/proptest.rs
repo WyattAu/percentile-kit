@@ -1,7 +1,8 @@
-#![cfg(feature = "tracker")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Property tests: tracker quantiles vs an independently implemented
 //! sorted-reference nearest rank, across ring sizes and windows.
+
+#![cfg(all(feature = "tracker", not(target_family = "wasm")))]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use percentile_kit::PercentileTracker;
 use proptest::prelude::*;

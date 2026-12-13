@@ -7,6 +7,9 @@
 //! scratch is where the first window's sort buffer comes from; warm
 //! snapshots reuse it).
 
+// Budget-file reads and the counting allocator are native-only (io-lanes
+// 2026-12-13): the wasmtime runner has no preopened dir for `alloc.budget`.
+#![cfg(not(target_family = "wasm"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use alloc_kit::{load_budget_file, reset, snapshot, Budget};

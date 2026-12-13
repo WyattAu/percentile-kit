@@ -1,8 +1,10 @@
-#![cfg(all(feature = "tracker", feature = "report"))]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Integration tests: tracker lifecycle under concurrency, and the full
 //! committed-budget → criterion-output → PASS/FAIL gate on synthetic
 //! criterion trees.
+
+// Threads and tempfile are native-only (io-lanes 2026-12-13).
+#![cfg(all(feature = "tracker", feature = "report", not(target_family = "wasm")))]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use percentile_kit::{check_budgets, PercentileTracker, ReportError};
 use std::path::Path;

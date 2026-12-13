@@ -211,6 +211,7 @@ impl<const N: usize> Default for PercentileTracker<N> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    #[cfg(not(target_family = "wasm"))]
     use std::sync::Arc;
 
     #[test]
@@ -323,6 +324,7 @@ mod tests {
         assert_ne!(t.p9999(), t.max());
     }
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn concurrent_records_are_never_lost() {
         let t = Arc::new(PercentileTracker::<4096>::new());

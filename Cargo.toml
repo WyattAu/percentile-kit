@@ -24,10 +24,14 @@ toml = { version = "0.9", optional = true }
 loom = { version = "0.7", optional = true }
 
 [dev-dependencies]
-criterion = "0.7"
-proptest = "1"
 tempfile = "3"
 alloc-kit = "=0.1.0"
+
+# criterion (rayon) and proptest (rusty-fork -> wait-timeout) do not compile
+# for wasm (io-lanes 2026-12-13): native-only test/bench dependencies.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+criterion = "0.7"
+proptest = "1"
 
 [[bench]]
 name = "percentile_bench"
