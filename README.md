@@ -166,26 +166,32 @@ per-op is the reported count divided by the operation count):
 | Operation | Ir/op | Raw count |
 |---|---|---|
 | `record(x)` | **~19** | 19,124 / 1,000 appends |
-| `quantile(0.99)` read, full window (snapshot + sort) | **~982k** | 98,214,634 / 100 reads |
-| `quantile(0.99)` read, empty window (fixed overhead) | ~71 | 7,133 / 100 reads |
+| `quantile(0.99)` read, full window (copy + select) | **~183k** | 18,317,634 / 100 reads |
+| `quantile(0.99)` read, empty window (fixed overhead) | ~88 | 8,833 / 100 reads |
+| `render_markdown`, five quantiles (copy once + five selects) | ~538k | 5,382,375 / 10 renders |
 
 The `record` bound applies **per recorded sample**: it multiplies by the
 number of live trackers, so a service tracking K metrics or K budget-file
-buckets pays K × ~19 Ir per sample. Reads are O(N log N) per call (the
-window is copied and sorted under the scratch mutex); the ~982k figure is
-for N = 4096 and scales with N log N.
+buckets pays K × ~19 Ir per sample. Reads are expected O(N) per call: the
+window is copied under the scratch mutex and only the rank-th sample is
+selected (`select_nth_unstable_by`), no sort. The ~183k figure is for
+N = 4096 and scales with N; the pre-select sort measured ~982k. A
+multi-quantile render copies once and selects each rank: ~538k Ir, versus
+~1.0M for sorting one snapshot and ~4.9M for five separate sorted reads
+(the pre-select shape).
 
 Criterion (`benches/percentile_bench.rs`) is the feed-class wall-clock
-reference, same machine and date: `record` 6.7 ns, full-window P99 read
-84 µs, empty read 20 ns. It includes scheduler, allocator and cache noise;
-the iai instruction counts above are the bound.
+reference, same machine and date: `record` 8.7 ns, full-window P99 read
+30.3 µs (84 µs before the select path), empty read 40 ns, markdown render
+127 µs. It includes scheduler, allocator and cache noise; the iai
+instruction counts above are the bound.
 
 Cost model:
 
 | Operation | Path | Cost model |
 |---|---|---|
 | `tracker.record(x)` | hot | 1 relaxed `fetch_add` + 1 `Release` store, padded index |
-| `tracker.p99()` | read | O(N log N) snapshot under a mutex; appends never block |
+| `tracker.p99()` | read | O(N) expected selection under a mutex; appends never block |
 | `parse_criterion_estimates` | CI | serde JSON, no criterion dependency |
 
 Reproduce: `cargo bench --bench tracker_iai` (needs valgrind and the
