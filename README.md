@@ -156,8 +156,31 @@ per bench-run instead of committing one number forever.
 
 ## Performance
 
-Measured with criterion on the committed bench suite (`cargo bench`); see
-`benches/percentile_bench.rs`:
+### Overhead bound (L-10 observer effect)
+
+ADR-0028 law L-10 requires instrumentation to state its overhead bound.
+Measured with iai-callgrind (deterministic instruction counts under
+Valgrind) on 2026-12-15, x86_64, `N = 4096` (`benches/tracker_iai.rs`;
+per-op is the reported count divided by the operation count):
+
+| Operation | Ir/op | Raw count |
+|---|---|---|
+| `record(x)` | **~19** | 19,124 / 1,000 appends |
+| `quantile(0.99)` read, full window (snapshot + sort) | **~982k** | 98,214,634 / 100 reads |
+| `quantile(0.99)` read, empty window (fixed overhead) | ~71 | 7,133 / 100 reads |
+
+The `record` bound applies **per recorded sample**: it multiplies by the
+number of live trackers, so a service tracking K metrics or K budget-file
+buckets pays K × ~19 Ir per sample. Reads are O(N log N) per call (the
+window is copied and sorted under the scratch mutex); the ~982k figure is
+for N = 4096 and scales with N log N.
+
+Criterion (`benches/percentile_bench.rs`) is the feed-class wall-clock
+reference, same machine and date: `record` 6.7 ns, full-window P99 read
+84 µs, empty read 20 ns. It includes scheduler, allocator and cache noise;
+the iai instruction counts above are the bound.
+
+Cost model:
 
 | Operation | Path | Cost model |
 |---|---|---|
@@ -165,7 +188,8 @@ Measured with criterion on the committed bench suite (`cargo bench`); see
 | `tracker.p99()` | read | O(N log N) snapshot under a mutex; appends never block |
 | `parse_criterion_estimates` | CI | serde JSON, no criterion dependency |
 
-Publish your measured numbers in your README per the estate standard.
+Reproduce: `cargo bench --bench tracker_iai` (needs valgrind and the
+matching `iai-callgrind-runner`).
 
 ## Feature flags
 

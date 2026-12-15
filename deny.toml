@@ -7,6 +7,16 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # bincode 1.x is unmaintained (RUSTSEC-2025-0141), pulled in only by
+  # iai-callgrind for serializing bench metadata: a dev-dependency, never
+  # linked into the shipped crate or any runtime path.
+  "RUSTSEC-2025-0141",
+  # proc-macro-error2 is unmaintained (RUSTSEC-2026-0173), pulled in only
+  # by iai-callgrind-macros for the L-10 bench target: a dev-dependency,
+  # never linked into the shipped crate or any runtime path.
+  "RUSTSEC-2026-0173",
+]
 
 [licenses]
 version = 2

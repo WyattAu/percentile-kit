@@ -32,11 +32,21 @@ alloc-kit = "=0.1.0"
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 criterion = "0.7"
 proptest = "1"
+# Pinned to the installed iai-callgrind-runner: the runner refuses to
+# drive a bench binary built from a different iai-callgrind version.
+iai-callgrind = "=0.16.1"
 
 [[bench]]
 name = "percentile_bench"
 harness = false
 required-features = ["tracker", "report"]
+
+# Deterministic instruction-count bounds (L-10 observer effect). Needs
+# valgrind and the matching iai-callgrind-runner installed.
+[[bench]]
+name = "tracker_iai"
+harness = false
+required-features = ["tracker"]
 
 [[test]]
 name = "loom"
@@ -58,6 +68,12 @@ lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# iai-callgrind toggles Callgrind collection on the benchmark function's
+# symbol, so the bench profile must keep symbols (the release profile
+# strips them).
+[profile.bench]
+strip = false
 
 [package.metadata.layers]
 tier = "L2"
