@@ -5,6 +5,18 @@ Changelog](https://keepachangelog.com/): versions follow [semver](https://semver
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- `report` feature: `measured_noise_floor` derives a robust,
+  distribution-free noise floor from repeated benchmark samples: median,
+  MAD-based spread, P95 deviation, and `max(p95, 0.5%)` as the
+  recommended floor (requires >= 10 samples). `noise_floor_from_criterion`
+  applies it to criterion output by reusing `parse_criterion_sample`, so
+  comparators stop relying on flat default floors (2% criterion, 0.5%
+  iai).
+
 ### Changed
 
 - `tracker`: single-quantile reads (`quantile`, `p50`, `p99`, `p999`,
@@ -14,6 +26,13 @@ Changelog](https://keepachangelog.com/): versions follow [semver](https://semver
   `render_markdown` copies the window once and selects each of its five
   ranks (~538k vs ~4.9M Ir). Returned values are unchanged; the scratch
   buffer is still reused across reads.
+
+### Documented
+
+- Benchmarks now state the observer-effect bound for the tracker hot path
+  (ADR-0028 L-10): `record()` at ~19 Ir per sample, a P99 read at ~982k Ir
+  before the O(N) read path, and ~71 Ir fixed overhead for an empty-window
+  read, so instrumentation overhead can be reasoned about explicitly.
 
 ## [1.1.0] - 2026-12-09
 
