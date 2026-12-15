@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. Format: [Keep a
 Changelog](https://keepachangelog.com/): versions follow [semver](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- `tracker`: single-quantile reads (`quantile`, `p50`, `p99`, `p999`,
+  `p9999`, `max`) now select the nearest-rank sample with
+  `select_nth_unstable_by` instead of sorting the window: expected O(N)
+  instead of O(N log N), ~183k vs ~982k Ir per P99 read at N = 4096.
+  `render_markdown` copies the window once and selects each of its five
+  ranks (~538k vs ~4.9M Ir). Returned values are unchanged; the scratch
+  buffer is still reused across reads.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
