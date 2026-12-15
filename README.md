@@ -115,6 +115,45 @@ collects ≥1,000 per-iteration samples, and a `p9999` budget when it
 collects ≥10,000 per-iteration samples (`sample_size` in the bench
 config); otherwise you are budgeting the maximum under a different name.
 
+## Measured noise floors
+
+Comparators that call every delta a regression need to know how much
+spread a bench actually has. `measured_noise_floor` measures it from
+repeated samples of the same bench:
+
+```rust
+let samples: Vec<f64> = percentile_kit::parse_criterion_sample(
+    std::path::Path::new("target/criterion/fib_recursive/new/sample.json"),
+)?;
+if let Some(floor) = percentile_kit::measured_noise_floor(&samples) {
+    println!("median {:.2}, floor ±{:.2}%", floor.median, floor.floor_pct);
+}
+// or, in one step:
+let floor = percentile_kit::noise_floor_from_criterion(
+    std::path::Path::new("target/criterion/fib_recursive/new/sample.json"),
+)?;
+```
+
+The method, robust and distribution-free:
+
+1. `median`: the median of the samples.
+2. Per-sample deviation from the median, in percent.
+3. `mad_pct`: the median of those deviations (MAD). Its ~50% breakdown
+   point means a minority of outliers cannot move it; for roughly normal
+   data `1.4826 · mad_pct` estimates the standard deviation.
+4. `p95_pct`: the nearest-rank 95th percentile of the deviations.
+5. `floor_pct = max(p95_pct, 0.5)`: the recommended comparator floor,
+   never tighter than half a percent.
+
+The floor is only meaningful with **≥ 10 samples** (fewer returns
+`None`; prefer dozens, since the MAD and P95 get more stable with every
+repeat). It is permutation invariant and unit-independent.
+
+Honesty note: a noise floor is a **measurement of the machine**, not a
+guarantee. It describes the run that produced it; a floor measured on a
+quiet workstation does not transfer to a loaded CI runner. Recompute it
+per bench-run instead of committing one number forever.
+
 ## Performance
 
 Measured with criterion on the committed bench suite (`cargo bench`); see
@@ -133,7 +172,7 @@ Publish your measured numbers in your README per the estate standard.
 | Feature | Default | Description |
 |---|---|---|
 | `tracker` | yes | `PercentileTracker`, `CachePadded` |
-| `report` | yes | criterion parsing, `Budget`, `check_budgets`, `ReportError` |
+| `report` | yes | criterion parsing, `Budget`, `check_budgets`, `measured_noise_floor`, `ReportError` |
 | `loom` | no | loom model doubles (`loom_tracker`) for exhaustive concurrency proofs |
 
 ## Stability
