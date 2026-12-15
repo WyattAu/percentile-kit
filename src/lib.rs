@@ -71,8 +71,8 @@ mod report;
 pub use error::ReportError;
 #[cfg(feature = "report")]
 pub use report::{
-    check_budgets, parse_criterion_estimates, parse_criterion_sample, Budget, BudgetReport,
-    BudgetRow, CriterionEstimates,
+    check_budgets, measured_noise_floor, noise_floor_from_criterion, parse_criterion_estimates,
+    parse_criterion_sample, Budget, BudgetReport, BudgetRow, CriterionEstimates, NoiseFloor,
 };
 
 #[cfg(feature = "loom")]
