@@ -52,6 +52,24 @@ const NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
 /// NaN samples are rejected at append (a no-op). `quantile` returns `None`
 /// for an empty tracker or `q` outside `0.0..=1.0` (NaN included).
 ///
+/// # Overhead (L-10 observer-effect bound)
+///
+/// Measured with iai-callgrind (deterministic instruction counts under
+/// Valgrind) on 2026-12-15, x86_64, `N = 4096`:
+///
+/// - [`record`](Self::record): **~19 Ir/op** (19,124 instructions for
+///   1,000 appends into a full ring). This is the per-sample overhead
+///   bound for instrumentation; it applies **per recorded sample** and
+///   multiplies by the number of trackers (one per metric or budget
+///   bucket).
+/// - [`quantile`](Self::quantile) read: **~982k Ir/op** for a full
+///   pseudo-random window (98,214,634 instructions for 100 reads); the
+///   window snapshot (copy + sort) dominates. An empty-window read is
+///   ~71 Ir/op, so the fixed read overhead is negligible.
+///
+/// Criterion wall-clock numbers (feed-class reference only) and the full
+/// method live in the README "Performance" section.
+///
 /// # Example
 ///
 /// ```
