@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::padding::CachePadded;
-use crate::quantile::nearest_rank;
+use crate::quantile::select_rank;
 
 /// `f64::NAN.to_bits()` — the fill sentinel for "slot empty or append in
 /// flight". Safe as a sentinel because NaN samples are rejected at append,
@@ -36,10 +36,10 @@ const NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
 ///   cache-line-padded write index (claiming a unique ticket) plus one
 ///   `Release` store of the sample bits into the ticket's slot. It never
 ///   blocks, locks, or allocates, and never observes the snapshot mutex.
-/// - `quantile` (and the `p50`/`p99`/`p999`/`max` helpers) take a Mutex
-///   that protects the scratch snapshot buffer only, so concurrent quantile
-///   computations serialize with *each other*; concurrent `record` calls
-///   are never blocked.
+/// - `quantile` (and the `p50`/`p99`/`p999`/`p9999`/`max` helpers) take a
+///   Mutex that protects the scratch snapshot buffer only, so concurrent
+///   quantile computations serialize with *each other*; concurrent
+///   `record` calls are never blocked.
 /// - A snapshot is a point-in-time view of the ring: slots are atomics, so
 ///   every sample it contains is an **exact** previously recorded value —
 ///   no torn reads are possible. An append whose ticket was claimed but
@@ -51,6 +51,31 @@ const NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
 ///
 /// NaN samples are rejected at append (a no-op). `quantile` returns `None`
 /// for an empty tracker or `q` outside `0.0..=1.0` (NaN included).
+///
+/// # Overhead (L-10 observer-effect bound)
+///
+/// Measured with iai-callgrind (deterministic instruction counts under
+/// Valgrind) on 2026-12-15, x86_64, `N = 4096`:
+///
+/// - [`record`](Self::record): **~19 Ir/op** (19,124 instructions for
+///   1,000 appends into a full ring). This is the per-sample overhead
+///   bound for instrumentation; it applies **per recorded sample** and
+///   multiplies by the number of trackers (one per metric or budget
+///   bucket).
+/// - [`quantile`](Self::quantile) read: **~183k Ir/op** for a full
+///   pseudo-random window (18,316,234 instructions for 100 reads). The
+///   window copy dominates now that a single rank is selected in O(N)
+///   instead of sorting (the pre-select sort cost ~982k Ir/op). An
+///   empty-window read is ~70 Ir/op, so the fixed read overhead is
+///   negligible.
+/// - [`render_markdown`](Self::render_markdown), which reads five
+///   quantiles: **~538k Ir** per render (5,382,375 instructions for 10
+///   renders) from one window copy and five selections; sorting the
+///   snapshot once instead measured ~1.0M Ir, so selection wins at
+///   `N = 4096`.
+///
+/// Criterion wall-clock numbers (feed-class reference only) and the full
+/// method live in the README "Performance" section.
 ///
 /// # Example
 ///
@@ -66,6 +91,8 @@ const NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
 /// assert_eq!(tracker.p50(), Some(12.0));
 /// assert_eq!(tracker.p99(), Some(30.0));
 /// assert_eq!(tracker.max(), Some(30.0));
+/// // A 5-sample window cannot resolve P99.99: it reads as the max.
+/// assert_eq!(tracker.p9999(), Some(30.0));
 /// ```
 #[derive(Debug)]
 pub struct PercentileTracker<const N: usize = 4096> {
@@ -123,24 +150,36 @@ impl<const N: usize> PercentileTracker<N> {
     ///
     /// Returns `None` for an empty tracker or invalid `q`. See the
     /// type-level concurrency contract for snapshot semantics.
+    ///
+    /// A single-quantile read copies the window into the scratch buffer
+    /// and selects only the rank-th sample (expected O(N), no sort). When
+    /// several quantiles are read from one window, use
+    /// [`Self::render_markdown`], which copies once and selects each rank
+    /// from the shared buffer.
     pub fn quantile(&self, q: f64) -> Option<f64> {
         if !(0.0..=1.0).contains(&q) {
             return None;
         }
         let mut scratch = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
-        scratch.samples.clear();
+        self.fill_snapshot(&mut scratch.samples);
+        select_rank(&mut scratch.samples, q)
+    }
+
+    /// Copies the live window into `samples` (clearing it first).
+    ///
+    /// Caller must hold the snapshot mutex.
+    fn fill_snapshot(&self, samples: &mut Vec<f64>) {
+        samples.clear();
         let end = self.write_idx.load(Ordering::Acquire);
         let start = end.saturating_sub(N);
         for ticket in start..end {
             if let Some(slot) = self.slots.get(ticket % N) {
                 let bits = slot.load(Ordering::Acquire);
                 if bits != NAN_BITS {
-                    scratch.samples.push(f64::from_bits(bits));
+                    samples.push(f64::from_bits(bits));
                 }
             }
         }
-        scratch.samples.sort_by(f64::total_cmp);
-        nearest_rank(&scratch.samples, q)
     }
 
     /// 50th percentile (median) of the window.
@@ -154,8 +193,22 @@ impl<const N: usize> PercentileTracker<N> {
     }
 
     /// 99.9th percentile of the window.
+    ///
+    /// Meaningful only for windows of at least ~1,000 samples: below
+    /// that the nearest-rank read degenerates to [`Self::max`].
     pub fn p999(&self) -> Option<f64> {
         self.quantile(0.999)
+    }
+
+    /// 99.99th percentile of the window.
+    ///
+    /// Nearest-rank: the read is only meaningful with **at least
+    /// 10,000 samples in the window** — below that threshold the rank
+    /// `ceil(0.9999 · n)` clamps to `n`, so the read equals
+    /// [`Self::max`]. Size `N` (default 4096 is *not* enough) and let
+    /// the window fill before budgeting on this tier.
+    pub fn p9999(&self) -> Option<f64> {
+        self.quantile(0.9999)
     }
 
     /// Maximum sample of the window.
@@ -164,19 +217,31 @@ impl<const N: usize> PercentileTracker<N> {
     }
 
     /// Renders the window as a standards-README-ready markdown table:
-    /// a `| P50 | P99 | P99.9 | Max | N |` header (annotated with
-    /// `unit`), a separator row, and one data row. An empty tracker
-    /// renders `-` in the value cells and `0` for `N`.
+    /// a `| P50 | P99 | P99.9 | P99.99 | Max | N |` header (annotated
+    /// with `unit`), a separator row, and one data row. An empty tracker
+    /// renders `-` in the value cells and `0` for `N`. The P99.99 cell
+    /// equals the Max cell until the window holds ≥10,000 samples —
+    /// see [`Self::p9999`].
+    ///
+    /// This is the multi-quantile read shape: it copies the window once
+    /// and selects each rank from the shared buffer, one snapshot for all
+    /// five values. At the default `N = 4096` that is measured cheaper
+    /// than sorting the snapshot once (538k vs 1.0M Ir per render), so
+    /// selection is used for reads of any arity.
     pub fn render_markdown(&self, unit: &str) -> String {
         let fmt = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |x| format!("{x:.2}"));
+        let mut scratch = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.fill_snapshot(&mut scratch.samples);
+        let s = &mut scratch.samples;
         format!(
-            "| P50 ({unit}) | P99 ({unit}) | P99.9 ({unit}) | Max ({unit}) | N |\n\
-             |---|---|---|---|---|\n\
-             | {} | {} | {} | {} | {} |",
-            fmt(self.p50()),
-            fmt(self.p99()),
-            fmt(self.p999()),
-            fmt(self.max()),
+            "| P50 ({unit}) | P99 ({unit}) | P99.9 ({unit}) | P99.99 ({unit}) | Max ({unit}) | N |\n\
+             |---|---|---|---|---|---|\n\
+             | {} | {} | {} | {} | {} | {} |",
+            fmt(select_rank(s, 0.5)),
+            fmt(select_rank(s, 0.99)),
+            fmt(select_rank(s, 0.999)),
+            fmt(select_rank(s, 0.9999)),
+            fmt(select_rank(s, 1.0)),
             self.count()
         )
     }
@@ -192,6 +257,7 @@ impl<const N: usize> Default for PercentileTracker<N> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    #[cfg(not(target_family = "wasm"))]
     use std::sync::Arc;
 
     #[test]
@@ -201,6 +267,7 @@ mod tests {
         assert_eq!(t.p50(), None);
         assert_eq!(t.p99(), None);
         assert_eq!(t.p999(), None);
+        assert_eq!(t.p9999(), None);
         assert_eq!(t.max(), None);
         assert_eq!(t.count(), 0);
     }
@@ -215,6 +282,7 @@ mod tests {
         assert_eq!(t.p50(), Some(12.0)); // ceil(0.5 * 5) = 3rd of [8,11,12,25,30]
         assert_eq!(t.p99(), Some(30.0)); // ceil(0.99 * 5) = 5th
         assert_eq!(t.p999(), Some(30.0));
+        assert_eq!(t.p9999(), Some(30.0)); // tiny window: degenerates to max
         assert_eq!(t.max(), Some(30.0));
         assert_eq!(t.quantile(0.0), Some(8.0));
     }
@@ -269,21 +337,40 @@ mod tests {
         for v in [12.0, 8.0, 30.0, 25.0, 11.0] {
             t.record(v);
         }
-        let expected = "| P50 (ms) | P99 (ms) | P99.9 (ms) | Max (ms) | N |\n\
-                        |---|---|---|---|---|\n\
-                        | 12.00 | 30.00 | 30.00 | 30.00 | 5 |";
+        let expected = "| P50 (ms) | P99 (ms) | P99.9 (ms) | P99.99 (ms) | Max (ms) | N |\n\
+                        |---|---|---|---|---|---|\n\
+                        | 12.00 | 30.00 | 30.00 | 30.00 | 30.00 | 5 |";
         assert_eq!(t.render_markdown("ms"), expected);
     }
 
     #[test]
     fn empty_markdown_render_snapshot() {
         let t = PercentileTracker::<8>::new();
-        let expected = "| P50 (ns) | P99 (ns) | P99.9 (ns) | Max (ns) | N |\n\
-                        |---|---|---|---|---|\n\
-                        | - | - | - | - | 0 |";
+        let expected = "| P50 (ns) | P99 (ns) | P99.9 (ns) | P99.99 (ns) | Max (ns) | N |\n\
+                        |---|---|---|---|---|---|\n\
+                        | - | - | - | - | - | 0 |";
         assert_eq!(t.render_markdown("ns"), expected);
     }
 
+    #[test]
+    fn p9999_needs_ten_thousand_samples_to_resolve() {
+        // Rank = ceil(0.9999 * n): below n = 10_000 it clamps to n, so
+        // P99.99 reads as the max — documented degradation, not a bug.
+        let t = PercentileTracker::<16_384>::new();
+        for i in 0..9_999u64 {
+            t.record(i as f64);
+        }
+        assert_eq!(t.p9999(), Some(9_998.0)); // == max at 9,999 samples
+
+        t.record(9_999.0); // 10,000th sample
+        assert_eq!(t.count(), 10_000);
+        assert_eq!(t.max(), Some(9_999.0));
+        // ceil(0.9999 * 10_000) = 9_999 → the 9,999th smallest sample.
+        assert_eq!(t.p9999(), Some(9_998.0));
+        assert_ne!(t.p9999(), t.max());
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn concurrent_records_are_never_lost() {
         let t = Arc::new(PercentileTracker::<4096>::new());

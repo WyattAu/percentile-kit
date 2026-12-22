@@ -1,0 +1,10 @@
+# Allocation budgets for percentile-kit tracker hot paths (measurement
+# standard MS-4, audit 2026-12-09 wave 2).
+# Format: name max_allocs=<n> max_live_bytes=<n>.
+# Measured on 2026-12-11 with a full N=64 window:
+#   record-window  0 allocs, 0 bytes (wait-free ticket + slot store)
+#   snapshot-cold  5 allocs, 512 bytes (scratch Vec growth to 64 samples)
+#   snapshot-warm  0 allocs, 0 bytes (scratch capacity reused)
+record-window max_allocs=0 max_live_bytes=0
+snapshot-cold max_allocs=5 max_live_bytes=512
+snapshot-warm max_allocs=0 max_live_bytes=0
