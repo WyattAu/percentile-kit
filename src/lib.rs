@@ -5,8 +5,10 @@
 //!
 //! 1. **Runtime tracking** (`tracker`): a fixed-capacity, lock-free-append
 //!    sliding window of `f64` samples (any unit — the caller's choice) with
-//!    nearest-rank `P50`/`P99`/`P99.9`/max reads and a README-ready
-//!    markdown row renderer.
+//!    nearest-rank `P50`/`P99`/`P99.9`/`P99.99`/max reads and a
+//!    README-ready markdown row renderer. Tail tiers need windows to
+//!    match: P99.9 resolves above the max only from ~1,000 samples,
+//!    P99.99 only from ~10,000.
 //! 2. **Criterion report gating** (`report`): parse criterion's
 //!    `estimates.json`/`sample.json` output (zero criterion dependency),
 //!    compare against budgets committed in a `percentile-budgets.toml`,
@@ -40,7 +42,7 @@
 //! assert_eq!(tracker.quantile(f64::NAN), None); // invalid q → None
 //!
 //! let row = tracker.render_markdown("ms");
-//! assert!(row.contains("| P50 (ms) | P99 (ms) | P99.9 (ms) | Max (ms) | N |"));
+//! assert!(row.contains("| P50 (ms) | P99 (ms) | P99.9 (ms) | P99.99 (ms) | Max (ms) | N |"));
 //! ```
 
 #![forbid(unsafe_code)]
@@ -69,8 +71,8 @@ mod report;
 pub use error::ReportError;
 #[cfg(feature = "report")]
 pub use report::{
-    check_budgets, parse_criterion_estimates, parse_criterion_sample, Budget, BudgetReport,
-    BudgetRow, CriterionEstimates,
+    check_budgets, measured_noise_floor, noise_floor_from_criterion, parse_criterion_estimates,
+    parse_criterion_sample, Budget, BudgetReport, BudgetRow, CriterionEstimates, NoiseFloor,
 };
 
 #[cfg(feature = "loom")]

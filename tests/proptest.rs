@@ -1,7 +1,8 @@
-#![cfg(feature = "tracker")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Property tests: tracker quantiles vs an independently implemented
 //! sorted-reference nearest rank, across ring sizes and windows.
+
+#![cfg(all(feature = "tracker", not(target_family = "wasm")))]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use percentile_kit::PercentileTracker;
 use proptest::prelude::*;
@@ -87,5 +88,24 @@ proptest! {
             expected += 1;
             assert_eq!(tracker.count(), expected.min(32));
         }
+    }
+
+    /// Nearest-rank P99.99 equals the window max until the window holds
+    /// ≥10,000 samples — the documented degradation — and above that
+    /// threshold never exceeds the max. The range straddles the 10_000
+    /// boundary so both regimes are hit; the sorted reference is the
+    /// oracle either way.
+    #[test]
+    fn p9999_matches_sorted_reference_at_the_resolution_boundary(
+        vals in prop::collection::vec(-1024.0f64..1024.0, 9_950..10_050),
+    ) {
+        let tracker = PercentileTracker::<16_384>::new();
+        for &v in &vals {
+            tracker.record(v);
+        }
+        let mut window = vals.clone();
+        window.sort_by(f64::total_cmp);
+        assert_eq!(tracker.p9999(), reference(window, 0.9999));
+        assert!(tracker.p9999().expect("non-empty") <= tracker.max().expect("non-empty"));
     }
 }
